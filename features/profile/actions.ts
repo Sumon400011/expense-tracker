@@ -1,0 +1,95 @@
+"use server";
+
+import "server-only";
+import bcrypt from "bcryptjs";
+import mongoose from "mongoose";
+import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
+import { connectDb } from "@/lib/db";
+import { clearSessionCookie, requireVerifiedSession } from "@/lib/session";
+import { parseOpeningBalanceInput } from "@/lib/money";
+import { User } from "@/models/User";
+import { Category } from "@/models/Category";
+import { Transaction } from "@/models/Transaction";
+import { Budget } from "@/models/Budget";
+import { PasswordReset } from "@/models/PasswordReset";
+import { changePasswordSchema, profileSchema } from "@/features/profile/schema";
+
+export type ProfileActionState = { ok: boolean; message: string };
+
+export async function updateProfileAction(
+  _previous: ProfileActionState,
+  formData: FormData,
+): Promise<ProfileActionState> {
+  const { userId } = await requireVerifiedSession();
+  const parsed = profileSchema.safeParse({
+    name: formData.get("name"),
+    openingBalance: formData.get("openingBalance"),
+  });
+  if (!parsed.success) return { ok: false, message: "Please check your profile details." };
+  let openingBalance: number;
+  try {
+    const paisa = parseOpeningBalanceInput(parsed.data.openingBalance);
+    openingBalance = paisa;
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : "Invalid opening balance." };
+  }
+  await connectDb();
+  await User.updateOne(
+    { _id: userId },
+    { $set: { name: parsed.data.name, openingBalance } },
+  );
+  revalidatePath("/profile");
+  revalidatePath("/dashboard");
+  return { ok: true, message: "Profile updated." };
+}
+
+export async function changePasswordAction(
+  _previous: ProfileActionState,
+  formData: FormData,
+): Promise<ProfileActionState> {
+  const { userId } = await requireVerifiedSession();
+  const parsed = changePasswordSchema.safeParse({
+    currentPassword: formData.get("currentPassword"),
+    newPassword: formData.get("newPassword"),
+  });
+  if (!parsed.success) return { ok: false, message: "Please check both passwords." };
+  await connectDb();
+  const user = await User.findById(userId);
+  if (!user || !(await bcrypt.compare(parsed.data.currentPassword, user.passwordHash))) {
+    return { ok: false, message: "The current password is incorrect." };
+  }
+  const passwordHash = await bcrypt.hash(parsed.data.newPassword, 12);
+  await User.updateOne(
+    { _id: userId },
+    { $set: { passwordHash }, $inc: { tokenVersion: 1 } },
+  );
+  await PasswordReset.updateMany({ userId }, { $set: { usedAt: new Date() } });
+  await clearSessionCookie();
+  revalidatePath("/");
+  redirect("/login");
+}
+
+export async function deleteAccountAction(): Promise<void> {
+  const { userId } = await requireVerifiedSession();
+  await connectDb();
+  const mongoSession = await mongoose.startSession();
+  try {
+    await mongoSession.withTransaction(async () => {
+      await Promise.all([
+        Transaction.deleteMany({ userId }, { session: mongoSession }),
+        Budget.deleteMany({ userId }, { session: mongoSession }),
+        Category.deleteMany({ userId }, { session: mongoSession }),
+        PasswordReset.deleteMany({ userId }, { session: mongoSession }),
+        User.deleteOne({ _id: userId }, { session: mongoSession }),
+      ]);
+    });
+  } catch {
+    await mongoSession.endSession();
+    throw new Error("Could not delete the account. MongoDB transactions require a replica set.");
+  }
+  await mongoSession.endSession();
+  await clearSessionCookie();
+  revalidatePath("/");
+  redirect("/register");
+}
