@@ -32,8 +32,9 @@ yarn-error.log*
 
 # env files (commit only sanitized examples)
 .env*
-!.env.example
-!.env.production.example
+.env.example
+.env.production.example
+.env.local
 
 # vercel
 .vercel
