@@ -61,8 +61,14 @@ export async function registerAction(
   if (!rateLimit(`register:${parsed.data.email}`)) {
     return { ok: false, message: "Too many attempts. Try again later." };
   }
-  await connectDb();
-  const existing = await User.exists({ email: parsed.data.email });
+  let existing;
+  try {
+    await connectDb();
+    existing = await User.exists({ email: parsed.data.email });
+  } catch (error) {
+    console.error("Registration database/auth error", error);
+    return { ok: false, message: "The service is temporarily unavailable. Please try again." };
+  }
   if (existing) return { ok: false, message: "An account already exists with that email." };
 
   const passwordHash = await bcrypt.hash(parsed.data.password, 12);
