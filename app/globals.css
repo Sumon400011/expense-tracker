@@ -693,6 +693,11 @@ textarea.form-control {
   letter-spacing: 0.12em;
 }
 
+iframe,
+#nl-badge-frame{
+  display: none!important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     scroll-behavior: auto !important;
