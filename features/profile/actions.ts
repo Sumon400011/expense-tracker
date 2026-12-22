@@ -13,9 +13,43 @@ import { Category } from "@/models/Category";
 import { Transaction } from "@/models/Transaction";
 import { Budget } from "@/models/Budget";
 import { PasswordReset } from "@/models/PasswordReset";
+import { TelegramLink } from "@/models/TelegramLink";
+import { TelegramLinkCode } from "@/models/TelegramLinkCode";
+import * as crypto from "node:crypto";
 import { changePasswordSchema, profileSchema } from "@/features/profile/schema";
 
 export type ProfileActionState = { ok: boolean; message: string };
+
+export type TelegramLinkActionState =
+  | { ok: true; code: string; message: string }
+  | { ok: false; code: null; message: string };
+
+export async function createTelegramLinkAction(
+  _previous: TelegramLinkActionState,
+): Promise<TelegramLinkActionState> {
+  const { userId } = await requireVerifiedSession();
+  await connectDb();
+  const code = crypto.randomInt(100000, 1000000).toString();
+  const codeHash = crypto.createHash("sha256").update(code).digest("hex");
+  await TelegramLinkCode.deleteMany({ userId });
+  await TelegramLinkCode.create({
+    codeHash,
+    userId,
+    expiresAt: new Date(Date.now() + 15 * 60 * 1000),
+  });
+  return { ok: true, code, message: "Send this code to the Telegram bot." };
+}
+
+export async function disconnectTelegramAction(
+  _previous: ProfileActionState,
+): Promise<ProfileActionState> {
+  const { userId } = await requireVerifiedSession();
+  await connectDb();
+  await TelegramLink.deleteOne({ userId });
+  await TelegramLinkCode.deleteMany({ userId });
+  revalidatePath("/profile");
+  return { ok: true, message: "Telegram disconnected." };
+}
 
 export async function updateProfileAction(
   _previous: ProfileActionState,
@@ -81,6 +115,8 @@ export async function deleteAccountAction(): Promise<void> {
         Budget.deleteMany({ userId }, { session: mongoSession }),
         Category.deleteMany({ userId }, { session: mongoSession }),
         PasswordReset.deleteMany({ userId }, { session: mongoSession }),
+        TelegramLink.deleteMany({ userId }, { session: mongoSession }),
+        TelegramLinkCode.deleteMany({ userId }, { session: mongoSession }),
         User.deleteOne({ _id: userId }, { session: mongoSession }),
       ]);
     });

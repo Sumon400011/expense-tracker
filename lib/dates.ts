@@ -12,6 +12,8 @@ export function dhakaToday() {
   return `${get("year")}-${get("month")}-${get("day")}`;
 }
 
+export const dhakaCurrentDate = dhakaToday;
+
 export function dhakaCurrentMonth() {
   return dhakaToday().slice(0, 7);
 }
