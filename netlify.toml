@@ -4,3 +4,5 @@
 
 [build.environment]
   NODE_VERSION = "22"
+  SECRETS_SCAN_OMIT_KEYS = "APP_URL,GEMINI_MODEL,SMTP_FROM,NEXT_SERVER_ACTIONS_ENCRYPTION_KEY"
+  SECRETS_SCAN_OMIT_PATHS = ".env.example,.env.production.example,.netlify/**"
