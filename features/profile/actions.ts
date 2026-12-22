@@ -15,6 +15,7 @@ import { Budget } from "@/models/Budget";
 import { PasswordReset } from "@/models/PasswordReset";
 import { TelegramLink } from "@/models/TelegramLink";
 import { TelegramLinkCode } from "@/models/TelegramLinkCode";
+import { TelegramUndo } from "@/models/TelegramUndo";
 import * as crypto from "node:crypto";
 import { changePasswordSchema, profileSchema } from "@/features/profile/schema";
 
@@ -117,6 +118,7 @@ export async function deleteAccountAction(): Promise<void> {
         PasswordReset.deleteMany({ userId }, { session: mongoSession }),
         TelegramLink.deleteMany({ userId }, { session: mongoSession }),
         TelegramLinkCode.deleteMany({ userId }, { session: mongoSession }),
+        TelegramUndo.deleteMany({ userId }, { session: mongoSession }),
         User.deleteOne({ _id: userId }, { session: mongoSession }),
       ]);
     });

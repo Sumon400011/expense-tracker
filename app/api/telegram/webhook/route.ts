@@ -10,6 +10,8 @@ import { TelegramLink } from "@/models/TelegramLink";
 import { TelegramLinkCode } from "@/models/TelegramLinkCode";
 import { TelegramUpdate } from "@/models/TelegramUpdate";
 import { Transaction } from "@/models/Transaction";
+import { TelegramUndo } from "@/models/TelegramUndo";
+import { formatSavedTransactions } from "@/lib/telegram-format";
 
 
 type ParsedTransaction = {
@@ -28,7 +30,7 @@ function safeSecretMatch(received: string | null, expected: string | undefined) 
     crypto.timingSafeEqual(receivedBuffer, expectedBuffer);
 }
 
-async function sendTelegram(chatId: string, text: string) {
+async function sendTelegram(chatId: string, text: string, undoToken?: string) {
   if (!env.TELEGRAM_BOT_TOKEN) throw new Error("TELEGRAM_BOT_TOKEN is not configured");
   const response = await fetch(
     `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`,
@@ -40,12 +42,37 @@ async function sendTelegram(chatId: string, text: string) {
         text,
         parse_mode: "HTML",
         disable_web_page_preview: true,
+        ...(undoToken
+          ? {
+              reply_markup: {
+                inline_keyboard: [[
+                  { text: "↶ Undo", callback_data: `undo:${undoToken}` },
+                ]],
+              },
+            }
+          : {}),
       }),
     },
   );
   if (!response.ok) {
     throw new Error(`Telegram sendMessage failed: ${response.status}`);
   }
+}
+
+async function answerTelegramCallback(callbackId: string, text: string) {
+  if (!env.TELEGRAM_BOT_TOKEN) return;
+  await fetch(
+    `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/answerCallbackQuery`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        callback_query_id: callbackId,
+        text,
+        show_alert: false,
+      }),
+    },
+  );
 }
 
 function validDate(value: string) {
@@ -113,13 +140,18 @@ export async function POST(request: NextRequest) {
 
   const update = await request.json() as {
     update_id?: number;
+    callback_query?: {
+      id?: string;
+      data?: string;
+      message?: { chat?: { id?: number } };
+    };
     message?: {
       chat?: { id?: number; username?: string };
       text?: string;
     };
   };
 
-  if (!update.update_id || !update.message?.chat?.id) {
+  if (!update.update_id) {
     return NextResponse.json({ ok: true });
   }
 
@@ -131,6 +163,49 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: true });
     }
     throw error;
+  }
+
+  if (update.callback_query) {
+    const callbackChatId = update.callback_query.message?.chat?.id
+      ? String(update.callback_query.message.chat.id)
+      : "";
+    const callbackId = update.callback_query.id || "";
+    const data = update.callback_query.data || "";
+    if (callbackChatId && data.startsWith("undo:")) {
+      const token = data.slice("undo:".length);
+      const undo = await TelegramUndo.findOne({
+        token,
+        chatId: callbackChatId,
+        expiresAt: { $gt: new Date() },
+      });
+      if (!undo) {
+        await answerTelegramCallback(callbackId, "This undo is no longer available.");
+        await sendTelegram(callbackChatId, "This undo is no longer available.");
+        return NextResponse.json({ ok: true });
+      }
+      const result = await Transaction.deleteMany({
+        _id: { $in: undo.transactionIds },
+        userId: undo.userId,
+      });
+      await TelegramUndo.deleteOne({ _id: undo._id });
+      await answerTelegramCallback(
+        callbackId,
+        result.deletedCount > 0 ? "Saved transactions undone." : "Transactions were already removed.",
+      );
+      await sendTelegram(
+        callbackChatId,
+        result.deletedCount > 0
+          ? `↶ Undone ${result.deletedCount} transaction${result.deletedCount === 1 ? "" : "s"}.`
+          : "Transactions were already removed.",
+      );
+      return NextResponse.json({ ok: true });
+    }
+    await answerTelegramCallback(callbackId, "Unknown action.");
+    return NextResponse.json({ ok: true });
+  }
+
+  if (!update.message?.chat?.id) {
+    return NextResponse.json({ ok: true });
   }
 
   const chatId = String(update.message.chat.id);
@@ -211,7 +286,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: true });
   }
 
-  const normalized: Array<{ amount: number; type: "income" | "expense"; categoryId: string; txnDate: string; note: string }> = [];
+  const normalized: Array<{ amount: number; type: "income" | "expense"; categoryId: string; categoryName: string; txnDate: string; note: string }> = [];
   for (const transaction of transactions) {
     const amount = Math.round(Number(transaction.amount) * 100);
     const type = transaction.type === "income" ? "income" : "expense";
@@ -229,6 +304,7 @@ export async function POST(request: NextRequest) {
       amount,
       type,
       categoryId: String(category._id),
+      categoryName: category.name,
       txnDate,
       note: (transaction.note || text).trim().slice(0, 500),
     });
@@ -239,10 +315,29 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: true });
   }
 
-  await Transaction.insertMany(normalized.map((transaction) => ({ ...transaction, userId })));
-  const lines = normalized.map((transaction) =>
-    `• ${transaction.type === "income" ? "+" : "-"}${(transaction.amount / 100).toFixed(2)} BDT — ${transaction.note}`,
+  const saved = await Transaction.insertMany(normalized.map(({ categoryName, ...transaction }) => ({
+    ...transaction,
+    userId,
+  })));
+  const undoToken = crypto.randomBytes(12).toString("hex");
+  await TelegramUndo.create({
+    token: undoToken,
+    chatId,
+    userId,
+    transactionIds: saved.map((transaction) => transaction._id),
+    expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+  });
+  const today = dhakaCurrentDate();
+  const confirmation = formatSavedTransactions(
+    normalized.map((transaction) => ({
+      amount: transaction.amount,
+      type: transaction.type,
+      categoryName: transaction.categoryName,
+      txnDate: transaction.txnDate,
+      note: transaction.note,
+    })),
+    today,
   );
-  await sendTelegram(chatId, `Saved ${normalized.length} transaction${normalized.length === 1 ? "" : "s"}:\n${lines.join("\n")}`);
+  await sendTelegram(chatId, confirmation, undoToken);
   return NextResponse.json({ ok: true });
 }
