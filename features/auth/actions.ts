@@ -116,8 +116,14 @@ export async function loginAction(
   if (!rateLimit(`login:${parsed.data.email}`)) {
     return { ok: false, message: "Too many attempts. Try again later." };
   }
-  await connectDb();
-  const user = await User.findOne({ email: parsed.data.email });
+  let user;
+  try {
+    await connectDb();
+    user = await User.findOne({ email: parsed.data.email });
+  } catch (error) {
+    console.error("Login database/auth error", error);
+    return { ok: false, message: "The service is temporarily unavailable. Please try again." };
+  }
   if (!user || !(await bcrypt.compare(parsed.data.password, user.passwordHash))) {
     return { ok: false, message: "Invalid email or password." };
   }

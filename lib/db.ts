@@ -18,6 +18,10 @@ export async function connectDb() {
   if (!cached.promise) {
     cached.promise = mongoose.connect(env.MONGODB_URI, {
       bufferCommands: false,
+      serverSelectionTimeoutMS: 10000,
+    }).catch((error) => {
+      cached.promise = null;
+      throw error;
     });
   }
   cached.conn = await cached.promise;
