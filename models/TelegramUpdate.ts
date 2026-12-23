@@ -3,6 +3,8 @@ import mongoose, { InferSchemaType, Model } from "mongoose";
 const telegramUpdateSchema = new mongoose.Schema(
   {
     updateId: { type: Number, required: true, unique: true, index: true },
+    processingAt: { type: Date, default: null },
+    processedAt: { type: Date, default: null },
   },
   { timestamps: { createdAt: true, updatedAt: false } },
 );
