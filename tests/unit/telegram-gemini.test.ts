@@ -2,10 +2,32 @@ import { describe, expect, it, vi } from "vitest";
 import {
   GeminiTimeoutError,
   MalformedGeminiOutputError,
+  parseSimpleTransactions,
   parseWithGemini,
 } from "@/lib/telegram-gemini";
 
 describe("Telegram Gemini parser", () => {
+  it("falls back to deterministic parsing for multiple simple messages", () => {
+    const transactions = parseSimpleTransactions(
+      "spent 200 for food.\nspent 100 for lunch yesterday.",
+      "2026-12-24",
+    );
+
+    expect(transactions).toHaveLength(2);
+    expect(transactions[0]).toMatchObject({
+      amount: 200,
+      type: "expense",
+      categoryHint: "food",
+      txnDate: "2026-12-24",
+    });
+    expect(transactions[1]).toMatchObject({
+      amount: 100,
+      type: "expense",
+      categoryHint: "lunch",
+      txnDate: "2026-12-23",
+    });
+  });
+
   it("returns multiple parsed transactions", async () => {
     const fetchImpl = vi.fn(async (_input: string | URL | Request, _init?: RequestInit) => new Response(JSON.stringify({
       candidates: [{
@@ -37,7 +59,7 @@ describe("Telegram Gemini parser", () => {
     const request = JSON.parse(fetchImpl.mock.calls[0][1]?.body as string);
     expect(request.generationConfig.responseMimeType).toBe("application/json");
     expect(request.generationConfig.responseSchema.type).toBe("object");
-    expect(request.generationConfig.thinkingConfig).toEqual({ thinkingLevel: "minimal" });
+    expect(request.generationConfig.thinkingConfig).toEqual({ thinkingBudget: 0 });
   });
 
   it("returns a timeout error when Gemini exceeds the limit", async () => {

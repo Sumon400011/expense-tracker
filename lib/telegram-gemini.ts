@@ -20,6 +20,39 @@ export class MalformedGeminiOutputError extends Error {
   }
 }
 
+export function parseSimpleTransactions(text: string, today: string): ParsedTransaction[] {
+  const yesterday = new Date(`${today}T00:00:00Z`);
+  yesterday.setUTCDate(yesterday.getUTCDate() - 1);
+  const yesterdayDate = yesterday.toISOString().slice(0, 10);
+
+  const segments = text
+    .split(/(?:\n+|[.!]+|\s+\band\s+)/i)
+    .map((segment) => segment.trim())
+    .filter(Boolean);
+
+  return segments.flatMap((segment): ParsedTransaction[] => {
+    const amountMatch = segment.match(/\b(?:tk|taka|bdt)?\s*([0-9][0-9,]*(?:\.[0-9]+)?)/i)
+      || segment.match(/([0-9][0-9,]*(?:\.[0-9]+)?)\s*(?:tk|taka|bdt)\b/i);
+    if (!amountMatch) return [];
+
+    const amount = Number(amountMatch[1].replaceAll(",", ""));
+    if (!Number.isFinite(amount) || amount <= 0) return [];
+
+    const isIncome = /\b(received|got|earned|income|salary|freelance)\b/i.test(segment);
+    const hintMatch = segment.match(/\b(?:for|on|from)\s+(.+?)(?:\s+yesterday|\s+today)?$/i);
+    const categoryHint = hintMatch?.[1]?.trim().replace(/\b(yesterday|today)\b/i, "").trim() || "Other";
+    const txnDate = /\byesterday\b/i.test(segment) ? yesterdayDate : today;
+
+    return [{
+      amount,
+      type: isIncome ? "income" : "expense",
+      categoryHint,
+      txnDate,
+      note: segment.slice(0, 500),
+    }];
+  });
+}
+
 const transactionSchema = {
   type: "object",
   properties: {

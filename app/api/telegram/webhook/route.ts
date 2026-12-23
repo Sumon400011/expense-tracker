@@ -15,6 +15,7 @@ import { formatSavedTransactions } from "@/lib/telegram-format";
 import {
   GeminiTimeoutError,
   MalformedGeminiOutputError,
+  parseSimpleTransactions,
   parseWithGemini,
   type ParsedTransaction,
 } from "@/lib/telegram-gemini";
@@ -309,11 +310,10 @@ export async function POST(request: NextRequest) {
               return;
             }
             if (error instanceof MalformedGeminiOutputError) {
-              await sendTelegram(chatId, "I could not read that message. Please try again.");
-              await markProcessed();
-              return;
+              transactions = parseSimpleTransactions(text, dhakaCurrentDate());
+            } else {
+              transactions = parseSimpleTransactions(text, dhakaCurrentDate());
             }
-            throw error;
           }
 
           if (transactions.length === 0) {
