@@ -37,3 +37,11 @@ export function parseOpeningBalanceInput(value: string | number): number {
   }
   return negative ? -paisa : paisa;
 }
+
+export function calculateRunningBalance(
+  openingBalancePaisa: number,
+  incomePaisa: number,
+  expensePaisa: number,
+) {
+  return openingBalancePaisa + incomePaisa - expensePaisa;
+}

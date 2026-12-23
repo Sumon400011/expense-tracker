@@ -1,6 +1,7 @@
 import "server-only";
 import mongoose from "mongoose";
 import { connectDb } from "@/lib/db";
+import { calculateRunningBalance } from "@/lib/money";
 import { requireVerifiedSession } from "@/lib/session";
 import { Transaction } from "@/models/Transaction";
 import { Budget } from "@/models/Budget";
@@ -12,7 +13,7 @@ export async function getDashboard(month: string, dateFrom?: string, dateTo?: st
   const objectId = mongoose.Types.ObjectId.createFromHexString(userId);
   const monthMatch = { userId: objectId, txnDate: { $regex: `^${month}-` } };
 
-  const [monthTotals, categoryTotals, trendRows, recent, allTransactions, budgets, rangeTotals] =
+  const [monthTotals, categoryTotals, trendRows, recent, balanceTotals, budgets, rangeTotals] =
     await Promise.all([
       Transaction.aggregate([
         { $match: monthMatch },
@@ -32,7 +33,10 @@ export async function getDashboard(month: string, dateFrom?: string, dateTo?: st
         .sort({ txnDate: -1, createdAt: -1 })
         .limit(8)
         .lean(),
-      Transaction.find({ userId }).sort({ txnDate: 1, createdAt: 1 }).lean(),
+      Transaction.aggregate([
+        { $match: { userId: objectId } },
+        { $group: { _id: "$type", total: { $sum: "$amount" } } },
+      ]),
       Budget.find({ userId, month }).populate("categoryId", "name color").lean(),
       dateFrom && dateTo
         ? Transaction.aggregate([
@@ -50,10 +54,10 @@ export async function getDashboard(month: string, dateFrom?: string, dateTo?: st
 
   const income = monthTotals.find((row) => row._id === "income")?.total ?? 0;
   const expense = monthTotals.find((row) => row._id === "expense")?.total ?? 0;
-  const totalAll = allTransactions.reduce(
-    (balance, transaction) =>
-      balance + (transaction.type === "income" ? transaction.amount : -transaction.amount),
+  const totalAll = calculateRunningBalance(
     Number(user.openingBalance),
+    balanceTotals.find((row) => row._id === "income")?.total ?? 0,
+    balanceTotals.find((row) => row._id === "expense")?.total ?? 0,
   );
 
   const monthTrend = buildTrendRows(trendRows, month);

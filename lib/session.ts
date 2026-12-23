@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { cookies } from "next/headers";
 import { jwtVerify, SignJWT } from "jose";
 import { env } from "@/lib/env";
@@ -48,7 +49,7 @@ export async function getSessionToken() {
   return cookieStore.get(COOKIE_NAME)?.value ?? null;
 }
 
-export async function getVerifiedSession() {
+export const getVerifiedSession = cache(async () => {
   const token = await getSessionToken();
   if (!token) return null;
   try {
@@ -64,7 +65,7 @@ export async function getVerifiedSession() {
     await clearSessionCookie();
     return null;
   }
-}
+});
 
 export async function requireVerifiedSession() {
   const session = await getVerifiedSession();
