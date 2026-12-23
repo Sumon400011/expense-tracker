@@ -1,7 +1,7 @@
 import "server-only";
 
 import crypto from "node:crypto";
-import { after, NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { connectDb } from "@/lib/db";
 import { env } from "@/lib/env";
 import { dhakaCurrentDate } from "@/lib/dates";
@@ -286,9 +286,8 @@ export async function POST(request: NextRequest) {
 
     await sendTelegram(chatId, "Working on it...");
 
-    after(async () => {
-      try {
-        await timed("parse", async () => {
+    try {
+      await timed("parse", async () => {
           const userId = String(telegramLink.userId);
           const categories = await timed("db_read", () => Category.find({ userId }).select("name type").lean());
           let transactions: ParsedTransaction[];
@@ -379,11 +378,10 @@ export async function POST(request: NextRequest) {
           );
           await sendTelegram(chatId, confirmation, undoToken);
           await markProcessed();
-        });
-      } catch (error) {
-        await handleUnexpected(chatId, error);
-      }
-    });
+      });
+    } catch (error) {
+      await handleUnexpected(chatId, error);
+    }
     return NextResponse.json({ ok: true });
   } catch (error) {
     const chatId = update.message?.chat?.id ? String(update.message.chat.id) : "";

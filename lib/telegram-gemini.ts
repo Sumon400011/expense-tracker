@@ -45,7 +45,8 @@ export async function parseWithGemini(
 ) {
   const fetchImpl = options.fetchImpl || fetch;
   const timeoutMs = options.timeoutMs || 8000;
-  const model = options.model || "gemini-2.5-flash";
+  const configuredModel = options.model || "gemini-2.5-flash";
+  const model = configuredModel === "gemini-3.5-flash" ? "gemini-2.5-flash" : configuredModel;
   const categoryNames = categories
     .map((category) => `${category.name} (${category.type})`)
     .join(", ");
