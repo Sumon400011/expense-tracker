@@ -3,6 +3,7 @@ import { parseOpeningBalanceInput } from "@/lib/money";
 import { profileSchema } from "@/features/profile/schema";
 import { enforceTelegramLimits } from "@/lib/telegram-limits";
 import { registrationError } from "@/lib/registration";
+import { buildAccountDeletionQueries } from "@/lib/account-deletion";
 
 describe("profile money and validation", () => {
   it("accepts zero and signed opening balances", () => {
@@ -37,5 +38,15 @@ describe("profile money and validation", () => {
 
   it("validates profile fields", () => {
     expect(profileSchema.safeParse({ name: "Test User", openingBalance: "10.00" }).success).toBe(true);
+  });
+
+  it("scopes permanent account deletion to the owned user", () => {
+    const queries = buildAccountDeletionQueries("507f1f77bcf86cd799439011");
+    expect(queries).toHaveLength(11);
+    expect(queries.every(([, filter]) =>
+      "userId" in filter
+        ? String(filter.userId) === "507f1f77bcf86cd799439011"
+        : String(filter.usedBy) === "507f1f77bcf86cd799439011"
+    )).toBe(true);
   });
 });

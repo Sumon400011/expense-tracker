@@ -8,7 +8,9 @@ export function DeleteAccountButton() {
       className="btn btn-danger"
       type="submit"
       onClick={(event) => {
-        if (!window.confirm("Delete this account permanently?")) event.preventDefault();
+        if (!window.confirm("Delete this account and all of its data permanently?")) {
+          event.preventDefault();
+        }
       }}
     >
       <Icon name="trash" />Delete account permanently

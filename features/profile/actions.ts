@@ -2,7 +2,6 @@
 
 import "server-only";
 import bcrypt from "bcryptjs";
-import mongoose from "mongoose";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { connectDb } from "@/lib/db";
@@ -19,6 +18,7 @@ import { TelegramUndo } from "@/models/TelegramUndo";
 import { EmailVerification } from "@/models/EmailVerification";
 import { TelegramUsage } from "@/models/TelegramUsage";
 import { TelegramRate } from "@/models/TelegramRate";
+import { Invite } from "@/models/Invite";
 import * as crypto from "node:crypto";
 import { changePasswordSchema, profileSchema } from "@/features/profile/schema";
 import { env } from "@/lib/env";
@@ -151,28 +151,20 @@ export async function changePasswordAction(
 export async function deleteAccountAction(): Promise<void> {
   const { userId } = await requireVerifiedSession();
   await connectDb();
-  const mongoSession = await mongoose.startSession();
-  try {
-    await mongoSession.withTransaction(async () => {
-      await Promise.all([
-        Transaction.deleteMany({ userId }, { session: mongoSession }),
-        Budget.deleteMany({ userId }, { session: mongoSession }),
-        Category.deleteMany({ userId }, { session: mongoSession }),
-        PasswordReset.deleteMany({ userId }, { session: mongoSession }),
-        TelegramLink.deleteMany({ userId }, { session: mongoSession }),
-        TelegramLinkCode.deleteMany({ userId }, { session: mongoSession }),
-        TelegramUndo.deleteMany({ userId }, { session: mongoSession }),
-        EmailVerification.deleteMany({ userId }, { session: mongoSession }),
-        TelegramUsage.deleteMany({ userId }, { session: mongoSession }),
-        TelegramRate.deleteMany({ userId }, { session: mongoSession }),
-        User.deleteOne({ _id: userId }, { session: mongoSession }),
-      ]);
-    });
-  } catch {
-    await mongoSession.endSession();
-    throw new Error("Could not delete the account. MongoDB transactions require a replica set.");
-  }
-  await mongoSession.endSession();
+  await Promise.all([
+    Transaction.deleteMany({ userId }),
+    Budget.deleteMany({ userId }),
+    Category.deleteMany({ userId }),
+    PasswordReset.deleteMany({ userId }),
+    TelegramLink.deleteMany({ userId }),
+    TelegramLinkCode.deleteMany({ userId }),
+    TelegramUndo.deleteMany({ userId }),
+    EmailVerification.deleteMany({ userId }),
+    TelegramUsage.deleteMany({ userId }),
+    TelegramRate.deleteMany({ userId }),
+    Invite.deleteMany({ usedBy: userId }),
+  ]);
+  await User.deleteOne({ _id: userId });
   await clearSessionCookie();
   revalidatePath("/");
   redirect("/register");
