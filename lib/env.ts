@@ -3,7 +3,10 @@ import { z } from "zod";
 const envSchema = z.object({
   MONGODB_URI: z.string().min(1),
   JWT_SECRET: z.string().min(32),
-  APP_URL: z.string().url().optional(),
+  APP_URL: z.string().trim().transform((value) => {
+    if (!value) return undefined;
+    return /^https?:\/\//i.test(value) ? value.replace(/\/+$/, "") : `https://${value.replace(/\/+$/, "")}`;
+  }).pipe(z.string().url()).optional(),
   SMTP_HOST: z.string().min(1).optional(),
   SMTP_PORT: z.coerce.number().int().positive().optional(),
   SMTP_SECURE: z.enum(["true", "false"]).optional(),

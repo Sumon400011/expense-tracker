@@ -15,6 +15,7 @@ import { PasswordReset } from "@/models/PasswordReset";
 import { Invite } from "@/models/Invite";
 import { EmailVerification } from "@/models/EmailVerification";
 import { registrationError } from "@/lib/registration";
+import { getAppUrl } from "@/lib/app-url";
 import {
   forgotPasswordSchema,
   loginSchema,
@@ -145,7 +146,7 @@ export async function registerAction(
     tokenHash,
     expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
   });
-  const verificationUrl = `${env.APP_URL ?? "http://localhost:3000"}/verify-email?token=${encodeURIComponent(verificationToken)}`;
+  const verificationUrl = getAppUrl(env.APP_URL, `verify-email?token=${encodeURIComponent(verificationToken)}`);
   try {
     await sendEmailVerification(parsed.data.email, verificationUrl);
   } catch {
@@ -213,7 +214,7 @@ export async function forgotPasswordAction(
       expiresAt: new Date(Date.now() + 30 * 60 * 1000),
       usedAt: null,
     });
-    const resetUrl = `${env.APP_URL ?? "http://localhost:3000"}/reset-password?token=${encodeURIComponent(rawToken)}`;
+    const resetUrl = getAppUrl(env.APP_URL, `reset-password?token=${encodeURIComponent(rawToken)}`);
     try {
       await sendPasswordResetEmail(user.email, resetUrl);
     } catch {

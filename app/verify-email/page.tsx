@@ -14,17 +14,28 @@ export default async function VerifyEmailPage({
   if (raw) {
     await connectDb();
     const tokenHash = crypto.createHash("sha256").update(raw).digest("hex");
-    const verification = await EmailVerification.findOneAndUpdate(
-      { tokenHash, usedAt: null, expiresAt: { $gt: new Date() } },
-      { $set: { usedAt: new Date() } },
-      { new: true },
-    );
-    if (verification) {
-      await User.updateOne(
-        { _id: verification.userId },
-        { $set: { emailVerifiedAt: new Date() } },
-      );
-      message = "Email verified. You can now sign in.";
+    const existing = await EmailVerification.findOne({
+      tokenHash,
+      expiresAt: { $gt: new Date() },
+    });
+    if (existing) {
+      if (existing.usedAt) {
+        const user = await User.findById(existing.userId).select("emailVerifiedAt").lean();
+        if (user?.emailVerifiedAt) message = "Email is already verified. You can sign in.";
+      } else {
+        const verification = await EmailVerification.findOneAndUpdate(
+          { _id: existing._id, usedAt: null, expiresAt: { $gt: new Date() } },
+          { $set: { usedAt: new Date() } },
+          { new: true },
+        );
+        if (verification) {
+          await User.updateOne(
+            { _id: verification.userId },
+            { $set: { emailVerifiedAt: new Date() } },
+          );
+          message = "Email verified. You can now sign in.";
+        }
+      }
     }
   }
   return (

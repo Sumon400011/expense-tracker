@@ -5,6 +5,7 @@ import {
   registerSchema,
   resetPasswordSchema,
 } from "@/features/auth/schema";
+import { getAppUrl } from "@/lib/app-url";
 
 describe("auth schemas", () => {
   it("normalizes registration email", () => {
@@ -44,5 +45,14 @@ describe("auth schemas", () => {
       password: "another-long-password",
       inviteCode: "single-use-code",
     }).success).toBe(true);
+  });
+
+  it("builds verification URLs without double slashes", () => {
+    expect(getAppUrl("https://example.com/", "verify-email?token=abc")).toBe(
+      "https://example.com/verify-email?token=abc",
+    );
+    expect(getAppUrl("example.com", "verify-email?token=abc")).toBe(
+      "https://example.com/verify-email?token=abc",
+    );
   });
 });

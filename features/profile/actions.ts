@@ -23,6 +23,7 @@ import * as crypto from "node:crypto";
 import { changePasswordSchema, profileSchema } from "@/features/profile/schema";
 import { env } from "@/lib/env";
 import { sendEmailVerification } from "@/lib/mail";
+import { getAppUrl } from "@/lib/app-url";
 
 export type ProfileActionState = { ok: boolean; message: string };
 
@@ -53,7 +54,7 @@ export async function resendEmailVerificationAction(
     tokenHash,
     expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
   });
-  const verificationUrl = `${env.APP_URL ?? "http://localhost:3000"}/verify-email?token=${encodeURIComponent(rawToken)}`;
+  const verificationUrl = getAppUrl(env.APP_URL, `verify-email?token=${encodeURIComponent(rawToken)}`);
   try {
     await sendEmailVerification(user.email, verificationUrl);
   } catch {
