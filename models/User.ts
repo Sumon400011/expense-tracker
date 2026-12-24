@@ -15,6 +15,11 @@ const userSchema = new mongoose.Schema(
     currency: { type: String, enum: ["BDT"], default: "BDT", required: true },
     openingBalance: { type: Number, required: true, default: 0, min: 0 },
     tokenVersion: { type: Number, required: true, default: 0 },
+    emailVerifiedAt: { type: Date, default: null },
+    telegramDailyLimit: { type: Number, required: true, default: 100, min: 1 },
+    telegramPerMinuteLimit: { type: Number, required: true, default: 10, min: 1 },
+    telegramMaxItemsPerMessage: { type: Number, required: true, default: 20, min: 1 },
+    telegramMaxMessageLength: { type: Number, required: true, default: 4000, min: 100 },
   },
   { timestamps: { createdAt: true, updatedAt: false } },
 );

@@ -46,6 +46,9 @@ export function TelegramConnection({
           <p className="text-secondary mb-3">
             Generate a temporary code, then send <code>/link CODE</code> to your Telegram bot.
           </p>
+          <p className="small text-secondary mb-3">
+            Telegram messages and transaction details may be processed by an AI service. See <a href="/privacy">Privacy</a>.
+          </p>
           {linkState.message && (
             <div className={`alert ${linkState.ok ? "alert-success" : "alert-danger"}`} role="status">
               {linkState.message}

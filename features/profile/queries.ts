@@ -7,7 +7,7 @@ import { TelegramLink } from "@/models/TelegramLink";
 export async function getProfile() {
   const { userId } = await requireVerifiedSession();
   await connectDb();
-  return User.findById(userId).select("name email openingBalance currency").lean();
+  return User.findById(userId).select("name email emailVerifiedAt openingBalance currency").lean();
 }
 
 export async function getTelegramConnection() {

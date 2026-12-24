@@ -14,6 +14,12 @@ const envSchema = z.object({
   TELEGRAM_WEBHOOK_SECRET: z.string().min(16).optional(),
   GEMINI_API_KEY: z.string().min(1).optional(),
   GEMINI_MODEL: z.string().min(1).optional(),
+  REGISTRATION_MODE: z.enum(["open", "invite", "closed"]).default("open"),
+  ADMIN_INVITE_SECRET: z.string().min(16).optional(),
+  TELEGRAM_DAILY_MESSAGE_LIMIT: z.coerce.number().int().min(1).default(100),
+  TELEGRAM_PER_MINUTE_LIMIT: z.coerce.number().int().min(1).default(10),
+  TELEGRAM_MAX_ITEMS_PER_MESSAGE: z.coerce.number().int().min(1).default(20),
+  TELEGRAM_MAX_MESSAGE_LENGTH: z.coerce.number().int().min(100).default(4000),
 });
 
 type Env = z.infer<typeof envSchema>;
@@ -36,6 +42,12 @@ export function getEnv(): Env {
     TELEGRAM_WEBHOOK_SECRET: process.env.TELEGRAM_WEBHOOK_SECRET,
     GEMINI_API_KEY: process.env.GEMINI_API_KEY,
     GEMINI_MODEL: process.env.GEMINI_MODEL,
+    REGISTRATION_MODE: process.env.REGISTRATION_MODE,
+    ADMIN_INVITE_SECRET: process.env.ADMIN_INVITE_SECRET,
+    TELEGRAM_DAILY_MESSAGE_LIMIT: process.env.TELEGRAM_DAILY_MESSAGE_LIMIT,
+    TELEGRAM_PER_MINUTE_LIMIT: process.env.TELEGRAM_PER_MINUTE_LIMIT,
+    TELEGRAM_MAX_ITEMS_PER_MESSAGE: process.env.TELEGRAM_MAX_ITEMS_PER_MESSAGE,
+    TELEGRAM_MAX_MESSAGE_LENGTH: process.env.TELEGRAM_MAX_MESSAGE_LENGTH,
   });
   return cachedEnv;
 }

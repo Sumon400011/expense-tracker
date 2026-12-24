@@ -4,6 +4,7 @@ export const registerSchema = z.object({
   name: z.string().trim().min(2).max(80),
   email: z.string().trim().email().toLowerCase(),
   password: z.string().min(10).max(128),
+  inviteCode: z.string().trim().max(128).optional(),
 });
 
 export const loginSchema = z.object({

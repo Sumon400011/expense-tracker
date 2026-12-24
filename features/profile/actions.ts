@@ -16,6 +16,9 @@ import { PasswordReset } from "@/models/PasswordReset";
 import { TelegramLink } from "@/models/TelegramLink";
 import { TelegramLinkCode } from "@/models/TelegramLinkCode";
 import { TelegramUndo } from "@/models/TelegramUndo";
+import { EmailVerification } from "@/models/EmailVerification";
+import { TelegramUsage } from "@/models/TelegramUsage";
+import { TelegramRate } from "@/models/TelegramRate";
 import * as crypto from "node:crypto";
 import { changePasswordSchema, profileSchema } from "@/features/profile/schema";
 
@@ -30,6 +33,10 @@ export async function createTelegramLinkAction(
 ): Promise<TelegramLinkActionState> {
   const { userId } = await requireVerifiedSession();
   await connectDb();
+  const user = await User.findById(userId).select("emailVerifiedAt").lean();
+  if (!user?.emailVerifiedAt) {
+    return { ok: false, code: null, message: "Verify your email before linking Telegram." };
+  }
   const code = crypto.randomInt(100000, 1000000).toString();
   const codeHash = crypto.createHash("sha256").update(code).digest("hex");
   await TelegramLinkCode.deleteMany({ userId });
@@ -119,6 +126,9 @@ export async function deleteAccountAction(): Promise<void> {
         TelegramLink.deleteMany({ userId }, { session: mongoSession }),
         TelegramLinkCode.deleteMany({ userId }, { session: mongoSession }),
         TelegramUndo.deleteMany({ userId }, { session: mongoSession }),
+        EmailVerification.deleteMany({ userId }, { session: mongoSession }),
+        TelegramUsage.deleteMany({ userId }, { session: mongoSession }),
+        TelegramRate.deleteMany({ userId }, { session: mongoSession }),
         User.deleteOne({ _id: userId }, { session: mongoSession }),
       ]);
     });

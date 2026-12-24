@@ -23,6 +23,10 @@ export function RegisterForm() {
         <label className="form-label" htmlFor="email">Email</label>
         <input className="form-control" id="email" name="email" type="email" required autoComplete="email" />
       </div>
+      <div className="mb-3">
+        <label className="form-label" htmlFor="inviteCode">Invite code <span className="text-secondary">(required in invite mode)</span></label>
+        <input className="form-control" id="inviteCode" name="inviteCode" maxLength={128} autoComplete="off" />
+      </div>
       <div className="mb-4">
         <label className="form-label" htmlFor="password">Password</label>
         <input className="form-control" id="password" name="password" type="password" required minLength={10} maxLength={128} autoComplete="new-password" />

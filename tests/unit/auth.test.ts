@@ -36,4 +36,13 @@ describe("auth schemas", () => {
     expect(loginSchema.safeParse({ email: "test@example.com", password: "x" }).success).toBe(true);
     expect(forgotPasswordSchema.safeParse({ email: "not-an-email" }).success).toBe(false);
   });
+
+  it("accepts an optional invite code in registration input", () => {
+    expect(registerSchema.safeParse({
+      name: "Invite User",
+      email: "invite@example.com",
+      password: "another-long-password",
+      inviteCode: "single-use-code",
+    }).success).toBe(true);
+  });
 });

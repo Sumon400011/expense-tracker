@@ -12,6 +12,7 @@ import { TelegramLinkCode } from "@/models/TelegramLinkCode";
 import { TelegramUpdate } from "@/models/TelegramUpdate";
 import { Transaction } from "@/models/Transaction";
 import { TelegramUndo } from "@/models/TelegramUndo";
+import { User } from "@/models/User";
 import { formatSavedTransactions } from "@/lib/telegram-format";
 import {
   GeminiTimeoutError,
@@ -32,6 +33,7 @@ import {
   parseReportRange,
   splitTelegramText,
 } from "@/lib/telegram-report";
+import { consumeTelegramAllowance, incrementTelegramUsage } from "@/lib/telegram-usage";
 
 export const maxDuration = 30;
 
@@ -280,24 +282,36 @@ export async function POST(request: NextRequest) {
         if (!linkCode) {
           await sendTelegram(chatId, "This link code is invalid or expired.");
         } else {
-          const existing = await timed("db_read", () => TelegramLink.findOne({ chatId }));
-          if (existing && String(existing.userId) !== String(linkCode.userId)) {
-            await sendTelegram(chatId, "This Telegram chat is already linked to another account.");
+          const targetUser = await timed("db_read", () => User.findById(linkCode.userId).select("emailVerifiedAt").lean());
+          if (!targetUser?.emailVerifiedAt) {
+            await sendTelegram(chatId, "Email verification is required before linking Telegram.");
           } else {
-            await timed("db_write", () => TelegramLink.findOneAndUpdate(
-              { userId: linkCode.userId },
-              {
-                $set: {
-                  userId: linkCode.userId,
-                  chatId,
-                  username: update.message?.chat?.username || "",
-                  linkedAt: new Date(),
-                },
-              },
-              { upsert: true, setDefaultsOnInsert: true },
-            ));
-            await timed("db_write", () => TelegramLinkCode.deleteMany({ userId: linkCode.userId }));
-            await sendTelegram(chatId, "Telegram is now connected. Send a message such as: spent 850 on groceries.");
+            const existingChat = await timed("db_read", () => TelegramLink.findOne({ chatId }));
+            if (existingChat && String(existingChat.userId) !== String(linkCode.userId)) {
+              await sendTelegram(chatId, "This Telegram chat is already linked to another account.");
+            } else {
+              const existingAccount = await timed("db_read", () => TelegramLink.findOne({ userId: linkCode.userId }));
+              if (existingAccount && String(existingAccount.chatId) !== chatId) {
+                await sendTelegram(chatId, "This account is already linked to another Telegram chat.");
+              } else if (existingChat) {
+                await sendTelegram(chatId, "This Telegram chat is already linked to your account.");
+              } else {
+                await timed("db_write", () => TelegramLink.findOneAndUpdate(
+                  { userId: linkCode.userId },
+                  {
+                    $set: {
+                      userId: linkCode.userId,
+                      chatId,
+                      username: update.message?.chat?.username || "",
+                      linkedAt: new Date(),
+                    },
+                  },
+                  { upsert: true, setDefaultsOnInsert: true },
+                ));
+                await timed("db_write", () => TelegramLinkCode.deleteMany({ userId: linkCode.userId }));
+                await sendTelegram(chatId, "Telegram is now connected. Send a message such as: spent 850 on groceries.");
+              }
+            }
           }
         }
       }
@@ -315,6 +329,37 @@ export async function POST(request: NextRequest) {
     const today = dhakaCurrentDate();
     const userId = String(telegramLink.userId);
     const objectId = mongoose.Types.ObjectId.createFromHexString(userId);
+    const telegramUser = await timed("db_read", () => User.findById(userId).lean());
+    if (!telegramUser?.emailVerifiedAt) {
+      await sendTelegram(chatId, "Email verification is required before using the Telegram bot.");
+      await markProcessed();
+      return NextResponse.json({ ok: true });
+    }
+    const dailyLimit = telegramUser.telegramDailyLimit ?? env.TELEGRAM_DAILY_MESSAGE_LIMIT;
+    const minuteLimit = telegramUser.telegramPerMinuteLimit ?? env.TELEGRAM_PER_MINUTE_LIMIT;
+    const allowance = await timed("telegram_limit", () =>
+      consumeTelegramAllowance(userId, today, dailyLimit, minuteLimit),
+    );
+    if (!allowance.allowed) {
+      await sendTelegram(chatId, allowance.message);
+      await markProcessed();
+      return NextResponse.json({ ok: true });
+    }
+    const maxItems = telegramUser.telegramMaxItemsPerMessage ?? env.TELEGRAM_MAX_ITEMS_PER_MESSAGE;
+    const maxMessageLength = telegramUser.telegramMaxMessageLength ?? env.TELEGRAM_MAX_MESSAGE_LENGTH;
+    const boundedText = text.slice(0, maxMessageLength);
+    if (text.length > maxMessageLength) {
+      await sendTelegram(chatId, `Message length capped at ${maxMessageLength} characters. Remaining text was ignored.`);
+    }
+
+    if (/^\/unlink(?:\s+|$)/i.test(text)) {
+      await timed("db_write", () => TelegramLink.deleteOne({ userId, chatId }));
+      await timed("db_write", () => TelegramLinkCode.deleteMany({ userId }));
+      await sendTelegram(chatId, "Telegram disconnected from this account.");
+      await incrementTelegramUsage(userId, today, { dbCalls: 2 });
+      await markProcessed();
+      return NextResponse.json({ ok: true });
+    }
 
     if (/^\/report(?:\s+|$)/i.test(text) || /^report(?:\s+(?:for\s+)?)?/i.test(text) && /\b(today|week|month|last month|last-month|january|february|march|april|may|june|july|august|september|october|november|december|\d{4}-\d{2})\b/i.test(text)) {
       const argument = text.replace(/^\/report\s*/i, "").replace(/^report\s*(?:for\s*)?/i, "").trim();
@@ -323,6 +368,7 @@ export async function POST(request: NextRequest) {
         const [current, previous] = comparison;
         const currentReport = await timed("report_aggregate", () => aggregateUserRange(userId, current));
         const previousReport = await timed("report_aggregate", () => aggregateUserRange(userId, previous));
+        await incrementTelegramUsage(userId, today, { dbCalls: 2 });
         for (const chunk of formatCategoryComparison(current.label, previous.label, currentReport, previousReport)) {
           await sendTelegram(chatId, chunk);
         }
@@ -332,6 +378,7 @@ export async function POST(request: NextRequest) {
           await sendTelegram(chatId, "Use: /report today|week|month|last-month|YYYY-MM|YYYY-MM-DD..YYYY-MM-DD");
         } else {
           const report = await timed("report_aggregate", () => aggregateUserRange(userId, range));
+          await incrementTelegramUsage(userId, today, { dbCalls: 1 });
           for (const chunk of formatReport(range.label, report)) {
             await sendTelegram(chatId, chunk);
           }
@@ -349,6 +396,7 @@ export async function POST(request: NextRequest) {
           timed("report_aggregate", () => aggregateUserRange(userId, current)),
           timed("report_aggregate", () => aggregateUserRange(userId, previous)),
         ]);
+        await incrementTelegramUsage(userId, today, { dbCalls: 2 });
         for (const chunk of formatCategoryComparison(current.label, previous.label, currentReport, previousReport)) {
           await sendTelegram(chatId, chunk);
         }
@@ -370,6 +418,7 @@ export async function POST(request: NextRequest) {
           .populate("categoryId", "name")
           .sort({ txnDate: -1, createdAt: -1 })
           .lean());
+        await incrementTelegramUsage(userId, today, { dbCalls: 1 });
         const csv = buildTransactionCsv(transactions.map((transaction) => ({
           txnDate: transaction.txnDate,
           type: transaction.type,
@@ -393,6 +442,7 @@ export async function POST(request: NextRequest) {
         .sort({ txnDate: -1, createdAt: -1 })
         .limit(count)
         .lean());
+      await incrementTelegramUsage(userId, today, { dbCalls: 1 });
       if (!transactions.length) {
         await sendTelegram(chatId, "No transactions found.");
       } else {
@@ -418,7 +468,7 @@ export async function POST(request: NextRequest) {
           let transactions: ParsedTransaction[];
           try {
             transactions = await timed("gemini_call", () => parseWithGemini(
-              text,
+              boundedText,
               dhakaCurrentDate(),
               categories,
               {
@@ -427,6 +477,7 @@ export async function POST(request: NextRequest) {
                 timeoutMs: 8000,
               },
             ));
+            await incrementTelegramUsage(userId, today, { geminiCalls: 1 });
           } catch (error) {
             if (error instanceof GeminiTimeoutError) {
               await sendTelegram(chatId, "That took too long, please try fewer items");
@@ -434,12 +485,13 @@ export async function POST(request: NextRequest) {
               return;
             }
             if (error instanceof MalformedGeminiOutputError) {
-              transactions = parseSimpleTransactions(text, dhakaCurrentDate());
+              transactions = parseSimpleTransactions(boundedText, dhakaCurrentDate());
             } else {
-              transactions = parseSimpleTransactions(text, dhakaCurrentDate());
+              transactions = parseSimpleTransactions(boundedText, dhakaCurrentDate());
             }
           }
 
+          transactions = transactions.slice(0, maxItems);
           if (transactions.length === 0) {
             await sendTelegram(chatId, "I could not find an amount or expense in that message.");
             await markProcessed();
@@ -477,8 +529,12 @@ export async function POST(request: NextRequest) {
             return;
           }
 
-          const saved = await timed("db_write", () => Transaction.insertMany(normalized.map(({ categoryName, ...transaction }) => ({
-            ...transaction,
+          const saved = await timed("db_write", () => Transaction.insertMany(normalized.map((transaction) => ({
+            amount: transaction.amount,
+            type: transaction.type,
+            categoryId: transaction.categoryId,
+            txnDate: transaction.txnDate,
+            note: transaction.note,
             userId,
           }))));
           const undoToken = crypto.randomBytes(12).toString("hex");
@@ -489,7 +545,6 @@ export async function POST(request: NextRequest) {
             transactionIds: saved.map((transaction) => transaction._id),
             expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
           }));
-          const today = dhakaCurrentDate();
           const confirmation = formatSavedTransactions(
             normalized.map((transaction) => ({
               amount: transaction.amount,
