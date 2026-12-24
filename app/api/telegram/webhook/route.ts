@@ -1,6 +1,7 @@
 import "server-only";
 
 import crypto from "node:crypto";
+import mongoose from "mongoose";
 import { NextRequest, NextResponse } from "next/server";
 import { connectDb } from "@/lib/db";
 import { env } from "@/lib/env";
@@ -19,6 +20,18 @@ import {
   parseWithGemini,
   type ParsedTransaction,
 } from "@/lib/telegram-gemini";
+import {
+  aggregateUserRange,
+  buildScopedRangeMatch,
+  buildTransactionCsv,
+  escapeHtml,
+  formatCategoryComparison,
+  formatReport,
+  formatPaisa,
+  parseCompareRequest,
+  parseReportRange,
+  splitTelegramText,
+} from "@/lib/telegram-report";
 
 export const maxDuration = 30;
 
@@ -59,33 +72,47 @@ function safeSecretMatch(received: string | null, expected: string | undefined) 
 
 async function sendTelegram(chatId: string, text: string, undoToken?: string) {
   if (!env.TELEGRAM_BOT_TOKEN) throw new Error("TELEGRAM_BOT_TOKEN is not configured");
-  await timed("telegram_reply", async () => {
-    const response = await fetch(
-      `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`,
-      {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          chat_id: chatId,
-          text,
-          parse_mode: "HTML",
-          disable_web_page_preview: true,
-          ...(undoToken
-            ? {
-                reply_markup: {
-                  inline_keyboard: [[
-                    { text: "↶ Undo", callback_data: `undo:${undoToken}` },
-                  ]],
-                },
-              }
-            : {}),
-        }),
-      },
-    );
-    if (!response.ok) {
-      throw new Error(`Telegram sendMessage failed: ${response.status}`);
-    }
-  });
+  for (const chunk of splitTelegramText(text)) {
+    await timed("telegram_reply", async () => {
+      const response = await fetch(
+        `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            chat_id: chatId,
+            text: chunk,
+            parse_mode: "HTML",
+            disable_web_page_preview: true,
+            ...(undoToken
+              ? {
+                  reply_markup: {
+                    inline_keyboard: [[
+                      { text: "↶ Undo", callback_data: `undo:${undoToken}` },
+                    ]],
+                  },
+                }
+              : {}),
+          }),
+        },
+      );
+      if (!response.ok) {
+        throw new Error(`Telegram sendMessage failed: ${response.status}`);
+      }
+    });
+  }
+}
+
+async function sendTelegramDocument(chatId: string, filename: string, csv: string) {
+  if (!env.TELEGRAM_BOT_TOKEN) throw new Error("TELEGRAM_BOT_TOKEN is not configured");
+  const form = new FormData();
+  form.set("chat_id", chatId);
+  form.set("document", new Blob([csv], { type: "text/csv;charset=utf-8" }), filename);
+  const response = await fetch(
+    `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendDocument`,
+    { method: "POST", body: form },
+  );
+  if (!response.ok) throw new Error(`Telegram sendDocument failed: ${response.status}`);
 }
 
 async function answerTelegramCallback(callbackId: string, text: string) {
@@ -281,6 +308,103 @@ export async function POST(request: NextRequest) {
     const telegramLink = await timed("db_read", () => TelegramLink.findOne({ chatId }));
     if (!telegramLink) {
       await sendTelegram(chatId, "Your Telegram chat is not linked. Open Profile and generate a link code.");
+      await markProcessed();
+      return NextResponse.json({ ok: true });
+    }
+
+    const today = dhakaCurrentDate();
+    const userId = String(telegramLink.userId);
+    const objectId = mongoose.Types.ObjectId.createFromHexString(userId);
+
+    if (/^\/report(?:\s+|$)/i.test(text) || /^report(?:\s+(?:for\s+)?)?/i.test(text) && /\b(today|week|month|last month|last-month|january|february|march|april|may|june|july|august|september|october|november|december|\d{4}-\d{2})\b/i.test(text)) {
+      const argument = text.replace(/^\/report\s*/i, "").replace(/^report\s*(?:for\s*)?/i, "").trim();
+      const comparison = parseCompareRequest(text, today);
+      if (comparison) {
+        const [current, previous] = comparison;
+        const currentReport = await timed("report_aggregate", () => aggregateUserRange(userId, current));
+        const previousReport = await timed("report_aggregate", () => aggregateUserRange(userId, previous));
+        for (const chunk of formatCategoryComparison(current.label, previous.label, currentReport, previousReport)) {
+          await sendTelegram(chatId, chunk);
+        }
+      } else {
+        const range = parseReportRange(argument, today);
+        if (!range) {
+          await sendTelegram(chatId, "Use: /report today|week|month|last-month|YYYY-MM|YYYY-MM-DD..YYYY-MM-DD");
+        } else {
+          const report = await timed("report_aggregate", () => aggregateUserRange(userId, range));
+          for (const chunk of formatReport(range.label, report)) {
+            await sendTelegram(chatId, chunk);
+          }
+        }
+      }
+      await markProcessed();
+      return NextResponse.json({ ok: true });
+    }
+
+    if (/^compare\b/i.test(text)) {
+      const comparison = parseCompareRequest(text, today);
+      if (comparison) {
+        const [current, previous] = comparison;
+        const [currentReport, previousReport] = await Promise.all([
+          timed("report_aggregate", () => aggregateUserRange(userId, current)),
+          timed("report_aggregate", () => aggregateUserRange(userId, previous)),
+        ]);
+        for (const chunk of formatCategoryComparison(current.label, previous.label, currentReport, previousReport)) {
+          await sendTelegram(chatId, chunk);
+        }
+      } else {
+        await sendTelegram(chatId, "Use: compare this month with last month");
+      }
+      await markProcessed();
+      return NextResponse.json({ ok: true });
+    }
+
+    if (/^\/export(?:\s+|$)/i.test(text)) {
+      const argument = text.replace(/^\/export\s*/i, "").trim();
+      const range = argument ? parseReportRange(argument, today) : parseReportRange("month", today);
+      if (!range) {
+        await sendTelegram(chatId, "Use: /export today|week|month|last-month|YYYY-MM|YYYY-MM-DD..YYYY-MM-DD");
+      } else {
+        const query = buildScopedRangeMatch(userId, range.dateFrom, range.dateTo);
+        const transactions = await timed("db_read", () => Transaction.find(query)
+          .populate("categoryId", "name")
+          .sort({ txnDate: -1, createdAt: -1 })
+          .lean());
+        const csv = buildTransactionCsv(transactions.map((transaction) => ({
+          txnDate: transaction.txnDate,
+          type: transaction.type,
+          categoryId: transaction.categoryId,
+          amount: transaction.amount,
+          note: transaction.note,
+        })));
+        const filename = `transactions-${range.dateFrom}-${range.dateTo}.csv`;
+        await timed("telegram_reply", () => sendTelegramDocument(chatId, filename, csv));
+      }
+      await markProcessed();
+      return NextResponse.json({ ok: true });
+    }
+
+    if (/^\/last(?:\s+|$)/i.test(text)) {
+      const countArgument = text.replace(/^\/last\s*/i, "").trim();
+      const parsedCount = countArgument ? Number(countArgument) : 10;
+      const count = Number.isInteger(parsedCount) ? Math.min(20, Math.max(1, parsedCount)) : 10;
+      const transactions = await timed("db_read", () => Transaction.find({ userId: objectId })
+        .populate("categoryId", "name")
+        .sort({ txnDate: -1, createdAt: -1 })
+        .limit(count)
+        .lean());
+      if (!transactions.length) {
+        await sendTelegram(chatId, "No transactions found.");
+      } else {
+        const lines = [`<b>Last ${transactions.length} transactions</b>`];
+        for (const transaction of transactions) {
+          const categoryName = (transaction.categoryId as unknown as { name?: string } | null)?.name ?? "Category";
+          const note = transaction.note ? ` — ${escapeHtml(transaction.note)}` : "";
+          const amount = formatPaisa(transaction.amount);
+          lines.push(`${transaction.txnDate} • ${escapeHtml(categoryName)} • ${transaction.type === "income" ? "+" : "-"}${amount}${note}`);
+        }
+        for (const chunk of splitTelegramText(lines.join("\n"))) await sendTelegram(chatId, chunk);
+      }
       await markProcessed();
       return NextResponse.json({ ok: true });
     }

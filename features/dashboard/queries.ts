@@ -5,24 +5,19 @@ import { calculateRunningBalance } from "@/lib/money";
 import { requireVerifiedSession } from "@/lib/session";
 import { Transaction } from "@/models/Transaction";
 import { Budget } from "@/models/Budget";
-import { Category } from "@/models/Category";
+import { aggregateUserRange } from "@/lib/telegram-report";
 
 export async function getDashboard(month: string, dateFrom?: string, dateTo?: string) {
   const { userId, user } = await requireVerifiedSession();
   await connectDb();
   const objectId = mongoose.Types.ObjectId.createFromHexString(userId);
-  const monthMatch = { userId: objectId, txnDate: { $regex: `^${month}-` } };
-
-  const [monthTotals, categoryTotals, trendRows, recent, balanceTotals, budgets, rangeTotals] =
+  const monthBounds = {
+    dateFrom: `${month}-01`,
+    dateTo: `${month}-31`,
+  };
+  const [monthReport, trendRows, recent, balanceTotals, budgets, rangeTotals] =
     await Promise.all([
-      Transaction.aggregate([
-        { $match: monthMatch },
-        { $group: { _id: "$type", total: { $sum: "$amount" } } },
-      ]),
-      Transaction.aggregate([
-        { $match: { userId: objectId, txnDate: { $regex: `^${month}-` }, type: "expense" } },
-        { $group: { _id: "$categoryId", total: { $sum: "$amount" } } },
-      ]),
+      aggregateUserRange(userId, { ...monthBounds, label: month }),
       Transaction.aggregate([
         { $match: { userId: objectId, txnDate: { $gte: sixMonthsAgo(month), $lte: `${month}-31` } } },
         { $group: { _id: { month: { $substr: ["$txnDate", 0, 7] }, type: "$type" }, total: { $sum: "$amount" } } },
@@ -46,14 +41,8 @@ export async function getDashboard(month: string, dateFrom?: string, dateTo?: st
         : Promise.resolve([]),
     ]);
 
-  const categoryIds = categoryTotals.map((row) => row._id).filter(Boolean);
-  const categories = categoryIds.length
-    ? await Category.find({ _id: { $in: categoryIds }, userId }).lean()
-    : [];
-  const categoryMap = new Map(categories.map((category) => [String(category._id), category]));
-
-  const income = monthTotals.find((row) => row._id === "income")?.total ?? 0;
-  const expense = monthTotals.find((row) => row._id === "expense")?.total ?? 0;
+  const income = monthReport.income;
+  const expense = monthReport.expense;
   const totalAll = calculateRunningBalance(
     Number(user.openingBalance),
     balanceTotals.find((row) => row._id === "income")?.total ?? 0,
@@ -88,11 +77,7 @@ export async function getDashboard(month: string, dateFrom?: string, dateTo?: st
     expense,
     net: income - expense,
     runningBalance: totalAll,
-    categoryTotals: categoryTotals.map((row) => ({
-      name: categoryMap.get(String(row._id))?.name ?? "Category",
-      color: categoryMap.get(String(row._id))?.color ?? "#64748b",
-      total: row.total,
-    })),
+    categoryTotals: monthReport.categoryTotals,
     monthTrend,
     recent,
     budgetAlerts,
