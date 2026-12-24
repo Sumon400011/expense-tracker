@@ -5,6 +5,7 @@ import { deleteAccountAction } from "@/features/profile/actions";
 import { DeleteAccountButton } from "@/features/profile/components/DeleteAccountButton";
 import { Icon } from "@/components/Icon";
 import { TelegramConnection } from "@/features/profile/components/TelegramConnection";
+import { EmailVerification } from "@/features/profile/components/EmailVerification";
 
 export const instant = false;
 
@@ -22,6 +23,9 @@ export default async function ProfilePage() {
         openingBalance={profile.openingBalance}
       />
       <div className="row g-4 mt-0">
+        <div className="col-lg-6">
+          <EmailVerification verified={Boolean(profile.emailVerifiedAt)} />
+        </div>
         <div className="col-lg-6">
           <TelegramConnection
             connected={Boolean(telegramConnection)}

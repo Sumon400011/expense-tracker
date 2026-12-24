@@ -21,12 +21,47 @@ import { TelegramUsage } from "@/models/TelegramUsage";
 import { TelegramRate } from "@/models/TelegramRate";
 import * as crypto from "node:crypto";
 import { changePasswordSchema, profileSchema } from "@/features/profile/schema";
+import { env } from "@/lib/env";
+import { sendEmailVerification } from "@/lib/mail";
 
 export type ProfileActionState = { ok: boolean; message: string };
 
 export type TelegramLinkActionState =
   | { ok: true; code: string; message: string }
   | { ok: false; code: null; message: string };
+
+export async function resendEmailVerificationAction(
+  _previous: ProfileActionState,
+): Promise<ProfileActionState> {
+  const { userId } = await requireVerifiedSession();
+  await connectDb();
+  const user = await User.findById(userId).select("email emailVerifiedAt").lean();
+  if (!user) return { ok: false, message: "Account not found." };
+  if (user.emailVerifiedAt) {
+    revalidatePath("/profile");
+    return { ok: true, message: "Your email is already verified." };
+  }
+
+  await EmailVerification.updateMany(
+    { userId, usedAt: null },
+    { $set: { usedAt: new Date() } },
+  );
+  const rawToken = crypto.randomBytes(32).toString("hex");
+  const tokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
+  await EmailVerification.create({
+    userId,
+    tokenHash,
+    expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+  });
+  const verificationUrl = `${env.APP_URL ?? "http://localhost:3000"}/verify-email?token=${encodeURIComponent(rawToken)}`;
+  try {
+    await sendEmailVerification(user.email, verificationUrl);
+  } catch {
+    return { ok: false, message: "Could not send a verification email. Please try again later." };
+  }
+  revalidatePath("/profile");
+  return { ok: true, message: "Verification email sent. Check your inbox." };
+}
 
 export async function createTelegramLinkAction(
   _previous: TelegramLinkActionState,

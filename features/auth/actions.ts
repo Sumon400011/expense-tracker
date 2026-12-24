@@ -177,9 +177,6 @@ export async function loginAction(
   if (!user || !(await bcrypt.compare(parsed.data.password, user.passwordHash))) {
     return { ok: false, message: "Invalid email or password." };
   }
-  if (!user.emailVerifiedAt) {
-    return { ok: false, message: "Verify your email before signing in." };
-  }
   const token = await createSessionToken({
     sub: String(user._id),
     tokenVersion: user.tokenVersion,
