@@ -16,6 +16,7 @@
     "db:indexes": "tsx scripts/indexes.ts",
     "db:migrate": "tsx scripts/migrate.ts",
     "db:seed": "tsx scripts/seed.ts"
+    ,"telegram:webhook": "tsx scripts/telegram-webhook.ts"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

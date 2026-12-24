@@ -60,6 +60,19 @@ https://api.telegram.org/bot<NEW_BOT_TOKEN>/setWebhook
   &secret_token=<TELEGRAM_WEBHOOK_SECRET>
 ```
 
+From this project, the same operation can be run with:
+
+```text
+npm run telegram:webhook -- get
+npm run telegram:webhook -- set
+npm run telegram:webhook -- delete
+```
+
+The command loads `.env.local` through `dotenv/config`. On Netlify, set
+`TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, and `APP_URL` in Netlify
+environment variables, redeploy, then run `npm run telegram:webhook -- set`
+from a local environment with the same values.
+
 Users connect Telegram from Profile:
 
 1. Generate a six-digit Telegram link code.
