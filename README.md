@@ -52,6 +52,11 @@ Configure these additional server-only Netlify environment variables:
 - `GEMINI_API_KEY`: a Gemini API key
 - `GEMINI_MODEL`: optional, defaults to `gemini-2.5-flash`
 
+For registration and invitations, configure:
+
+- `REGISTRATION_MODE`: `open`, `invite`, or `closed`
+- `ADMIN_EMAIL`: the verified account email that can manage invite codes in the app
+
 After deployment, register the webhook:
 
 ```text

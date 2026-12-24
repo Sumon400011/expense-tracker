@@ -4,12 +4,15 @@ import { requireVerifiedSession } from "@/lib/session";
 import { logoutAction } from "@/features/auth/actions";
 import { Icon } from "@/components/Icon";
 import { MobileNav } from "@/components/MobileNav";
+import { isAdminUser } from "@/lib/admin";
 
 export const instant = false;
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
+  let isAdmin = false;
   try {
-    await requireVerifiedSession();
+    const session = await requireVerifiedSession();
+    isAdmin = isAdminUser(session.user);
   } catch {
     redirect("/login");
   }
@@ -32,6 +35,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <Link className="nav-link" href="/categories"><Icon name="categories" />Categories</Link>
             <Link className="nav-link" href="/budgets"><Icon name="budgets" />Budgets</Link>
             <Link className="nav-link" href="/profile"><Icon name="profile" />Profile</Link>
+            {isAdmin && <Link className="nav-link" href="/admin/invites">Invites</Link>}
             <form action={logoutAction}>
               <button className="btn btn-link nav-link" type="submit"><Icon name="logout" />Logout</button>
             </form>

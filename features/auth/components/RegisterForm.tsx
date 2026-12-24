@@ -6,7 +6,7 @@ import { AuthSubmit } from "@/features/auth/components/AuthSubmit";
 
 const initialState: AuthState = { ok: false, message: "" };
 
-export function RegisterForm() {
+export function RegisterForm({ inviteRequired = false }: { inviteRequired?: boolean }) {
   const [state, formAction] = useActionState(registerAction, initialState);
   return (
     <form action={formAction}>
@@ -24,8 +24,17 @@ export function RegisterForm() {
         <input className="form-control" id="email" name="email" type="email" required autoComplete="email" />
       </div>
       <div className="mb-3">
-        <label className="form-label" htmlFor="inviteCode">Invite code <span className="text-secondary">(required in invite mode)</span></label>
-        <input className="form-control" id="inviteCode" name="inviteCode" maxLength={128} autoComplete="off" />
+        <label className="form-label" htmlFor="inviteCode">
+          Invite code {inviteRequired && <span className="text-danger">(required)</span>}
+        </label>
+        <input
+          className="form-control"
+          id="inviteCode"
+          name="inviteCode"
+          maxLength={128}
+          autoComplete="off"
+          required={inviteRequired}
+        />
       </div>
       <div className="mb-4">
         <label className="form-label" htmlFor="password">Password</label>
