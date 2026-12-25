@@ -9,7 +9,7 @@ import {
 } from "@/lib/telegram-gemini";
 
 function mockModel(reply: unknown) {
-  return vi.fn(async () => new Response(JSON.stringify({
+  return vi.fn(async (_input: string | URL | Request, _init?: RequestInit) => new Response(JSON.stringify({
     candidates: [{ content: { parts: [{ text: JSON.stringify(reply) }] } }],
   }), { status: 200 }));
 }
@@ -180,7 +180,7 @@ describe("Telegram Gemini parser", () => {
   });
 
   it("rejects malformed model JSON", async () => {
-    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({
+    const fetchImpl = vi.fn(async (_input: string | URL | Request, _init?: RequestInit) => new Response(JSON.stringify({
       candidates: [{ content: { parts: [{ text: "not json" }] } }],
     }), { status: 200 }));
 
