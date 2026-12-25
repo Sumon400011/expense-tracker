@@ -122,6 +122,10 @@ export async function answerReportQuery(
     includeBudgets: range.dateFrom.slice(0, 7) === range.dateTo.slice(0, 7),
   });
 
+  if (intent.range.kind === "today" && typeFilter === "expense" && report.expense === 0) {
+    return { range, lines: ["You have no expense today."], matchNote: matchNotes.join("; ") };
+  }
+
   const lines: string[] = [
     `Range: ${range.dateFrom} to ${range.dateTo} (${escapeTelegramText(range.label)})`,
     ...matchNotes,

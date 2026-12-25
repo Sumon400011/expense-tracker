@@ -154,6 +154,18 @@ describe("report and query answers", () => {
     expect(result.lines[0]).toContain("2026-12-01 to 2026-12-31");
   });
 
+  it("returns a clear empty expense result for today", async () => {
+    const result = await answerReportQuery(
+      USER,
+      query({ range: { kind: "today" }, typeFilter: "expense" }),
+      "2026-12-24",
+      "saturday",
+    );
+    expect(result).not.toHaveProperty("error");
+    if ("error" in result) return;
+    expect(result.lines).toEqual(["You have no expense today."]);
+  });
+
   it("matches categories case-insensitively before notes", async () => {
     const result = await answerReportQuery(
       USER,

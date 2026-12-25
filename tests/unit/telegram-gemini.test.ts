@@ -3,6 +3,7 @@ import {
   GeminiTimeoutError,
   MalformedGeminiOutputError,
   normalizeGeminiIntent,
+  parseLocalReportIntent,
   parseSimpleTransactions,
   parseWithGemini,
   type GeminiIntent,
@@ -145,6 +146,18 @@ describe("Telegram Gemini parser", () => {
       intent: "clarify",
       question: "Did you want to log a purchase at mamar dokan or see how much you spent there?",
     });
+  });
+
+  it("recognizes today's expense requests locally", () => {
+    expect(parseLocalReportIntent("report todays expense")).toEqual({
+      intent: "query",
+      range: { kind: "today" },
+      typeFilter: "expense",
+      groupBy: "category",
+      detail: "summary",
+    });
+    expect(parseLocalReportIntent("today's expenses")).not.toBeNull();
+    expect(parseLocalReportIntent("I spent 500 today")).toBeNull();
   });
 
   it("accepts Bangla and mixed Bangla-English phrasing", async () => {

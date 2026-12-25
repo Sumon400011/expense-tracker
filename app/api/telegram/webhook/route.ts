@@ -16,6 +16,7 @@ import { User } from "@/models/User";
 import { formatSavedTransactions } from "@/lib/telegram-format";
 import {
   GeminiTimeoutError,
+  parseLocalReportIntent,
   parseWithGemini,
   type GeminiIntent,
   type ParsedTransaction,
@@ -492,19 +493,21 @@ export async function POST(request: NextRequest) {
     try {
       await timed("parse", async () => {
           const categories = await timed("db_read", () => Category.find({ userId }).select("name type").lean());
-          let intent: GeminiIntent | null = null;
+          let intent: GeminiIntent | null = parseLocalReportIntent(boundedText);
           try {
-            intent = await timed("gemini_call", () => parseWithGemini(
-              boundedText,
-              today,
-              categories,
-              {
-                apiKey: env.GEMINI_API_KEY || "",
-                model: env.GEMINI_MODEL || "gemini-2.5-flash",
-                timeoutMs: 8000,
-              },
-            ));
-            await incrementTelegramUsage(userId, today, { geminiCalls: 1 });
+              if (!intent) {
+                intent = await timed("gemini_call", () => parseWithGemini(
+                  boundedText,
+                  today,
+                  categories,
+                  {
+                    apiKey: env.GEMINI_API_KEY || "",
+                    model: env.GEMINI_MODEL || "gemini-2.5-flash",
+                    timeoutMs: 8000,
+                  },
+                ));
+                await incrementTelegramUsage(userId, today, { geminiCalls: 1 });
+              }
           } catch (error) {
             if (error instanceof GeminiTimeoutError) {
               await sendTelegram(chatId, "That took too long, please try again with a shorter message.");

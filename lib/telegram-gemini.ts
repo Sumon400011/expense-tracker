@@ -75,6 +75,28 @@ export function parseSimpleTransactions(text: string, today: string): ParsedTran
   });
 }
 
+export function parseLocalReportIntent(text: string): GeminiIntent | null {
+  const normalized = text
+    .trim()
+    .toLowerCase()
+    .replace(/[’']/g, "");
+
+  if (!/\b(today|todays)\b/.test(normalized)) return null;
+  if (!/\b(expense|expenses|spending|spent|cost|costs)\b/.test(normalized)) return null;
+  if (!/\b(report|how much|how many|show|give|total|what|todays|today)\b/.test(normalized)) return null;
+
+  const hasAmount = /\b\d+(?:[,.]\d+)?\b/.test(normalized);
+  if (hasAmount) return null;
+
+  return {
+    intent: "query",
+    range: { kind: "today" },
+    typeFilter: "expense",
+    groupBy: "category",
+    detail: "summary",
+  };
+}
+
 const transactionSchema = {
   type: "object",
   properties: {
@@ -205,6 +227,7 @@ export async function parseWithGemini(
     `Decide intent:`,
     `- "add": user is logging/saving a transaction (amount + what it was for). Examples: "I spent 500 at mamar dokan", "spent 200 for food yesterday".`,
     `- "report" or "query": user is asking for totals/report/history/search/budget status. Examples: "how much did I spend at mamar dokan", "give me last months report", "last 10 transactions", "am I over budget?".`,
+    `- Today's expense requests: "report today's expense", "today's expenses", "expense today", "how much did I spend today" must use intent="query", range.kind="today", typeFilter="expense", groupBy="category", detail="summary".`,
     `- "clarify": genuinely ambiguous; ask one short question and do not guess.`,
     `For add: return intent="add" and transactions[]. categoryHint should prefer a known category name when obvious; note should keep useful detail like shop name.`,
     `For report/query: return intent, range, typeFilter, category, search, groupBy, detail, listLimit.`,
