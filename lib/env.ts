@@ -24,6 +24,7 @@ const envSchema = z.object({
   TELEGRAM_PER_MINUTE_LIMIT: z.coerce.number().int().min(1).default(10),
   TELEGRAM_MAX_ITEMS_PER_MESSAGE: z.coerce.number().int().min(1).default(20),
   TELEGRAM_MAX_MESSAGE_LENGTH: z.coerce.number().int().min(100).default(4000),
+  WEEK_START: z.enum(["saturday", "sunday", "monday"]).default("saturday"),
 });
 
 type Env = z.infer<typeof envSchema>;
@@ -53,6 +54,7 @@ export function getEnv(): Env {
     TELEGRAM_PER_MINUTE_LIMIT: process.env.TELEGRAM_PER_MINUTE_LIMIT,
     TELEGRAM_MAX_ITEMS_PER_MESSAGE: process.env.TELEGRAM_MAX_ITEMS_PER_MESSAGE,
     TELEGRAM_MAX_MESSAGE_LENGTH: process.env.TELEGRAM_MAX_MESSAGE_LENGTH,
+    WEEK_START: process.env.WEEK_START,
   });
   return cachedEnv;
 }

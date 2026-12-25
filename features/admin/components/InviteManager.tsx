@@ -7,7 +7,9 @@ const initialState: CreateInviteState = { ok: false, code: null, message: "" };
 
 export type InviteRow = {
   _id: unknown;
+  codeHint?: string;
   createdAt: Date;
+  usedBy?: { name?: string; email?: string } | null;
   usedAt: Date | null;
 };
 
@@ -38,12 +40,26 @@ export function InviteManager({ invites }: { invites: InviteRow[] }) {
       ) : (
         <div className="table-responsive">
           <table className="table align-middle">
-            <thead><tr><th>Created</th><th>Status</th><th></th></tr></thead>
+            <thead><tr><th>Code</th><th>Created</th><th>Status / used by</th><th></th></tr></thead>
             <tbody>
               {invites.map((invite) => (
                 <tr key={String(invite._id)}>
+                  <td>
+                    {invite.codeHint
+                      ? <code>…{invite.codeHint}</code>
+                      : <span className="text-secondary">Legacy invite</span>}
+                  </td>
                   <td>{new Date(invite.createdAt).toLocaleString()}</td>
-                  <td>{invite.usedAt ? "Used" : "Unused"}</td>
+                  <td>
+                    {invite.usedAt ? (
+                      <>
+                        <strong>Used</strong>
+                        {invite.usedBy?.name && <div>{invite.usedBy.name}</div>}
+                        {invite.usedBy?.email && <div className="small text-secondary">{invite.usedBy.email}</div>}
+                        {invite.usedAt && <div className="small text-secondary">{new Date(invite.usedAt).toLocaleString()}</div>}
+                      </>
+                    ) : "Unused"}
+                  </td>
                   <td>
                     {!invite.usedAt && (
                       <form action={revokeInviteAction}>

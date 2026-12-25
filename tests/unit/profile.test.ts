@@ -4,6 +4,7 @@ import { profileSchema } from "@/features/profile/schema";
 import { enforceTelegramLimits } from "@/lib/telegram-limits";
 import { registrationError } from "@/lib/registration";
 import { buildAccountDeletionQueries } from "@/lib/account-deletion";
+import { getInviteCodeHint } from "@/lib/invite-control";
 
 describe("profile money and validation", () => {
   it("accepts zero and signed opening balances", () => {
@@ -48,5 +49,10 @@ describe("profile money and validation", () => {
         ? String(filter.userId) === "507f1f77bcf86cd799439011"
         : String(filter.usedBy) === "507f1f77bcf86cd799439011"
     )).toBe(true);
+  });
+
+  it("creates a non-sensitive invite code hint", () => {
+    expect(getInviteCodeHint("abcd1234")).toBe("abcd1234");
+    expect(getInviteCodeHint("prefix-abcd1234")).toBe("abcd1234");
   });
 });

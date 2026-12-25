@@ -15,6 +15,7 @@ export async function getInvites() {
   await requireInviteAdmin();
   return Invite.find({})
     .sort({ createdAt: -1 })
-    .select("_id createdAt usedAt")
+    .populate("usedBy", "name email")
+    .select("_id codeHint createdAt usedBy usedAt")
     .lean();
 }

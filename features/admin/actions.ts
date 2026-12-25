@@ -7,6 +7,7 @@ import { connectDb } from "@/lib/db";
 import { requireVerifiedSession } from "@/lib/session";
 import { isAdminUser } from "@/lib/admin";
 import { Invite } from "@/models/Invite";
+import { getInviteCodeHint } from "@/lib/invite-control";
 
 export type CreateInviteState =
   | { ok: true; code: string; message: string }
@@ -30,6 +31,7 @@ export async function createInviteAction(
   const codeHash = crypto.createHash("sha256").update(code).digest("hex");
   await Invite.create({
     codeHash,
+    codeHint: getInviteCodeHint(code),
     createdAt: new Date(),
     usedBy: null,
     usedAt: null,

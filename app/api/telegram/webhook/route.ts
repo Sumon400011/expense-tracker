@@ -16,9 +16,8 @@ import { User } from "@/models/User";
 import { formatSavedTransactions } from "@/lib/telegram-format";
 import {
   GeminiTimeoutError,
-  MalformedGeminiOutputError,
-  parseSimpleTransactions,
   parseWithGemini,
+  type GeminiIntent,
   type ParsedTransaction,
 } from "@/lib/telegram-gemini";
 import {
@@ -33,15 +32,43 @@ import {
   parseReportRange,
   splitTelegramText,
 } from "@/lib/telegram-report";
+import { answerReportQuery } from "@/lib/telegram-query";
 import { consumeTelegramAllowance, incrementTelegramUsage } from "@/lib/telegram-usage";
 
 export const maxDuration = 30;
 
+const HELP_PHRASES = [
+  "Try one of these:",
+  "spent 500 at mamar dokan",
+  "how much did I spend at mamar dokan this month",
+  "give me last month's report",
+  "give me last 2 months report",
+  "provide report from jan 2026 to july 2026",
+  "food expenses last week",
+  "total income in December",
+  "biggest expenses this month",
+  "last 10 transactions",
+  "am I over budget?",
+].join("\n");
+
+function redactSecrets(value: string) {
+  return value
+    .replaceAll(env.TELEGRAM_BOT_TOKEN || "\0nevermatch\0", "[redacted]")
+    .replaceAll(env.GEMINI_API_KEY || "\0nevermatch\0", "[redacted]")
+    .replaceAll(env.TELEGRAM_WEBHOOK_SECRET || "\0nevermatch\0", "[redacted]")
+    .replace(/AIza[0-9A-Za-z_-]{10,}/g, "[redacted]")
+    .replace(/\b\d{6,10}:AA[0-9A-Za-z_-]{10,}\b/g, "[redacted]");
+}
+
 function fullError(error: unknown) {
   if (error instanceof Error) {
-    return { name: error.name, message: error.message, stack: error.stack };
+    return {
+      name: error.name,
+      message: redactSecrets(error.message),
+      stack: error.stack ? redactSecrets(error.stack) : undefined,
+    };
   }
-  return { value: String(error) };
+  return { value: redactSecrets(String(error)) };
 }
 
 async function timed<T>(step: string, task: () => Promise<T>): Promise<T> {
@@ -335,6 +362,7 @@ export async function POST(request: NextRequest) {
       await markProcessed();
       return NextResponse.json({ ok: true });
     }
+    const weekStart = env.WEEK_START;
     const dailyLimit = telegramUser.telegramDailyLimit ?? env.TELEGRAM_DAILY_MESSAGE_LIMIT;
     const minuteLimit = telegramUser.telegramPerMinuteLimit ?? env.TELEGRAM_PER_MINUTE_LIMIT;
     const allowance = await timed("telegram_limit", () =>
@@ -363,7 +391,7 @@ export async function POST(request: NextRequest) {
 
     if (/^\/report(?:\s+|$)/i.test(text) || /^report(?:\s+(?:for\s+)?)?/i.test(text) && /\b(today|week|month|last month|last-month|january|february|march|april|may|june|july|august|september|october|november|december|\d{4}-\d{2})\b/i.test(text)) {
       const argument = text.replace(/^\/report\s*/i, "").replace(/^report\s*(?:for\s*)?/i, "").trim();
-      const comparison = parseCompareRequest(text, today);
+      const comparison = parseCompareRequest(text, today, weekStart);
       if (comparison) {
         const [current, previous] = comparison;
         const currentReport = await timed("report_aggregate", () => aggregateUserRange(userId, current));
@@ -373,7 +401,7 @@ export async function POST(request: NextRequest) {
           await sendTelegram(chatId, chunk);
         }
       } else {
-        const range = parseReportRange(argument, today);
+        const range = parseReportRange(argument, today, { weekStart });
         if (!range) {
           await sendTelegram(chatId, "Use: /report today|week|month|last-month|YYYY-MM|YYYY-MM-DD..YYYY-MM-DD");
         } else {
@@ -389,7 +417,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (/^compare\b/i.test(text)) {
-      const comparison = parseCompareRequest(text, today);
+      const comparison = parseCompareRequest(text, today, weekStart);
       if (comparison) {
         const [current, previous] = comparison;
         const [currentReport, previousReport] = await Promise.all([
@@ -409,7 +437,7 @@ export async function POST(request: NextRequest) {
 
     if (/^\/export(?:\s+|$)/i.test(text)) {
       const argument = text.replace(/^\/export\s*/i, "").trim();
-      const range = argument ? parseReportRange(argument, today) : parseReportRange("month", today);
+      const range = argument ? parseReportRange(argument, today, { weekStart }) : parseReportRange("month", today, { weekStart });
       if (!range) {
         await sendTelegram(chatId, "Use: /export today|week|month|last-month|YYYY-MM|YYYY-MM-DD..YYYY-MM-DD");
       } else {
@@ -463,13 +491,12 @@ export async function POST(request: NextRequest) {
 
     try {
       await timed("parse", async () => {
-          const userId = String(telegramLink.userId);
           const categories = await timed("db_read", () => Category.find({ userId }).select("name type").lean());
-          let transactions: ParsedTransaction[];
+          let intent: GeminiIntent | null = null;
           try {
-            transactions = await timed("gemini_call", () => parseWithGemini(
+            intent = await timed("gemini_call", () => parseWithGemini(
               boundedText,
-              dhakaCurrentDate(),
+              today,
               categories,
               {
                 apiKey: env.GEMINI_API_KEY || "",
@@ -480,20 +507,58 @@ export async function POST(request: NextRequest) {
             await incrementTelegramUsage(userId, today, { geminiCalls: 1 });
           } catch (error) {
             if (error instanceof GeminiTimeoutError) {
-              await sendTelegram(chatId, "That took too long, please try fewer items");
+              await sendTelegram(chatId, "That took too long, please try again with a shorter message.");
               await markProcessed();
               return;
             }
-            if (error instanceof MalformedGeminiOutputError) {
-              transactions = parseSimpleTransactions(boundedText, dhakaCurrentDate());
-            } else {
-              transactions = parseSimpleTransactions(boundedText, dhakaCurrentDate());
-            }
+            console.error("telegram_step_failed", { step: "gemini_intent", error: fullError(error) });
+            await sendTelegram(chatId, `I could not understand that message.\n\n${HELP_PHRASES}`);
+            await markProcessed();
+            return;
           }
 
-          transactions = transactions.slice(0, maxItems);
+          if (!intent) {
+            await sendTelegram(chatId, `I could not understand that message.\n\n${HELP_PHRASES}`);
+            await markProcessed();
+            return;
+          }
+
+          if (intent.intent === "clarify") {
+            await sendTelegram(chatId, `${intent.question}\n\n${HELP_PHRASES}`);
+            await markProcessed();
+            return;
+          }
+
+          if (intent.intent === "report" || intent.intent === "query") {
+            const reportIntent = intent;
+            let result: Awaited<ReturnType<typeof answerReportQuery>>;
+            try {
+              result = await timed("report_query", () => answerReportQuery(userId, reportIntent, today, weekStart));
+            } catch (error) {
+              console.error("telegram_step_failed", { step: "report_query", error: fullError(error) });
+              await sendTelegram(chatId, `Could not build that report. Please try again.\n\n${HELP_PHRASES}`);
+              await markProcessed();
+              return;
+            }
+            await incrementTelegramUsage(userId, today, { dbCalls: 1 });
+            if ("error" in result) {
+              await sendTelegram(chatId, `${result.error}\n\n${HELP_PHRASES}`);
+            } else {
+              for (const chunk of splitTelegramText(result.lines.join("\n"))) await sendTelegram(chatId, chunk);
+            }
+            await markProcessed();
+            return;
+          }
+
+          if (intent.intent !== "add") {
+            await sendTelegram(chatId, `I could not understand that message.\n\n${HELP_PHRASES}`);
+            await markProcessed();
+            return;
+          }
+
+          const transactions: ParsedTransaction[] = intent.transactions.slice(0, maxItems);
           if (transactions.length === 0) {
-            await sendTelegram(chatId, "I could not find an amount or expense in that message.");
+            await sendTelegram(chatId, `I could not find an amount or expense in that message.\n\n${HELP_PHRASES}`);
             await markProcessed();
             return;
           }
@@ -503,7 +568,7 @@ export async function POST(request: NextRequest) {
             const amount = Math.round(Number(transaction.amount) * 100);
             const type = transaction.type === "income" ? "income" : "expense";
             if (!Number.isFinite(amount) || amount < 1) continue;
-            const txnDate = transaction.txnDate && validDate(transaction.txnDate) ? transaction.txnDate : dhakaCurrentDate();
+            const txnDate = transaction.txnDate && validDate(transaction.txnDate) ? transaction.txnDate : today;
             const hint = (transaction.categoryHint || "").trim().toLowerCase();
             const category = categories.find((item) => item.type === type && item.name.toLowerCase() === hint) ||
               categories.find((item) => item.type === type && item.name.toLowerCase().includes(hint)) ||
